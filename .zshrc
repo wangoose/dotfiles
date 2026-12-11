@@ -111,11 +111,13 @@ alias ll="lsd -alhF"
 alias pbc="pbcopy"
 alias pbp="pbpaste"
 alias yd="yadm"
+alias ydst="yadm status"
 
 alias ootd="brew outdated; mas outdated; mise outdated; npm outdated -g; uv tool list --outdated"
 alias prune="brew autoremove; brew cleanup --prune=all; mise prune"
+alias remove="mo uninstall --with-data $1"
 alias zrc="vim ~/.zshrc"
-alias zsc="source ~/.zshrc"
+alias zsc="source ~/.zshenv; source ~/.zshrc"
 
 # Starship
 if [[ -n "$SSH_CONNECTION" ]]; then
@@ -328,6 +330,22 @@ fi
 unset __mamba_setup
 # <<< mamba initialize <<<
 
+# Headroom
+export HEADROOM_BEACON=off
+alias hdr="headroom"
+
+# Claude Code with Headroom + Serena
+cld() {
+  local -a configs=("$HOME/.agents/clients/claude-code-anthropic/mcp.json")
+
+  if [[ ${1:-} == <-> ]]; then
+    configs+=("{\"mcpServers\":{\"serena\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$1/mcp\"}}}")
+    shift
+  fi
+
+  headroom wrap claude --code-memory none -- "$@" --mcp-config "${configs[@]}"
+}
+
 # Codex CLI with Headroom + Serena
 alias coc="vim ~/.codex/config.toml"
 
@@ -350,7 +368,18 @@ cdx-df() {
 }
 
 # Start Serena MCP Server over Streamable HTTP
-ser() {
+ser-cld() {
+  local port="${1:-9121}"
+  local project="${2:-$(pwd)}"
+
+  serena start-mcp-server \
+    --transport streamable-http \
+    --port "$port" \
+    --context claude-code \
+    --project "$project"
+}
+
+ser-cdx() {
   local port="${1:-9121}"
   local project="${2:-$(pwd)}"
 
