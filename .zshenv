@@ -4,6 +4,9 @@ export PATH=$HOME/Library/Android/sdk/platform-tools:$PATH
 # Homebrew
 export PATH=/opt/homebrew/bin:$PATH
 
+# Kotlin
+export PATH="/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin:$PATH"
+
 # User binaries
 export PATH="$HOME/.local/bin:$PATH"
 
