@@ -335,15 +335,38 @@ export HEADROOM_BEACON=off
 alias hdr="headroom"
 
 # Claude Code with Headroom + Serena
+# 사용: cld [serena 포트] [--with-<서버>...] [claude 옵션...]
+# 서버 파일: ~/.agents/clients/claude-code-anthropic/mcp/<서버>.json (studio, figma, linear, notion)
 cld() {
-  local -a configs=("$HOME/.agents/clients/claude-code-anthropic/mcp.json")
+  local dir="$HOME/.agents/clients/claude-code-anthropic/mcp"
+  local -a servers=() configs=() args=()
+  local a n
 
   if [[ ${1:-} == <-> ]]; then
     configs+=("{\"mcpServers\":{\"serena\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$1/mcp\"}}}")
     shift
   fi
 
-  headroom wrap claude --code-memory none -- "$@" --mcp-config "${configs[@]}"
+  for a in "$@"; do
+    case $a in
+      --with-*)
+        n=${a#--with-}
+        [[ -f "$dir/$n.json" ]] || { print -u2 "cld: $dir/$n.json 없음"; return 1; }
+        servers+=("$n") ;;
+      *)
+        args+=("$a") ;;
+    esac
+  done
+
+  for n in "${(@u)servers}"; do
+    configs+=("$dir/$n.json")
+  done
+
+  if (( ${#configs} )); then
+    headroom wrap claude --code-memory none -- "${args[@]}" --mcp-config "${configs[@]}"
+  else
+    headroom wrap claude --code-memory none -- "${args[@]}"
+  fi
 }
 
 # Codex CLI with Headroom + Serena
