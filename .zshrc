@@ -332,15 +332,19 @@ unset __mamba_setup
 
 # Headroom
 export HEADROOM_BEACON=off
+
+# cmux: Claude wrapper가 붙이는 computer use MCP(cmux-cua)를 끈다.
+export CMUX_COMPUTER_USE_MCP_DISABLED=1
 alias hdr="headroom"
 
 # Claude Code with Headroom + Serena
-# 사용: cld [serena 포트] [--with-<서버>...] [claude 옵션...]
-# 서버 파일: ~/.agents/clients/claude-code-anthropic/mcp/<서버>.json (studio, figma, linear, notion)
+# 사용: cld [serena 포트] [--with-<서버>...] [--no-headroom] [claude 옵션...]
+# 서버 파일: ~/.agents/clients/claude-code-anthropic/mcp/<서버>.json (headroom, studio, figma, linear, notion)
+# headroom(프록시 + MCP)은 기본 실행, --no-headroom이면 둘 다 빼고 claude를 바로 실행
 cld() {
   local dir="$HOME/.agents/clients/claude-code-anthropic/mcp"
   local -a servers=() configs=() args=()
-  local a n
+  local a n use_headroom=1
 
   if [[ ${1:-} == <-> ]]; then
     configs+=("{\"mcpServers\":{\"serena\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$1/mcp\"}}}")
@@ -353,40 +357,64 @@ cld() {
         n=${a#--with-}
         [[ -f "$dir/$n.json" ]] || { print -u2 "cld: $dir/$n.json 없음"; return 1; }
         servers+=("$n") ;;
+      --no-headroom)
+        use_headroom=0 ;;
       *)
         args+=("$a") ;;
     esac
   done
 
+  if (( use_headroom )); then
+    servers=(headroom "${servers[@]}")
+  else
+    servers=("${(@)servers:#headroom}")
+  fi
+
   for n in "${(@u)servers}"; do
     configs+=("$dir/$n.json")
   done
+  (( ${#configs} )) && args+=(--mcp-config "${configs[@]}")
 
-  if (( ${#configs} )); then
-    headroom wrap claude --code-memory none -- "${args[@]}" --mcp-config "${configs[@]}"
+  if (( use_headroom )); then
+    headroom wrap claude --code-memory none --no-mcp -- "${args[@]}"
   else
-    headroom wrap claude --code-memory none -- "${args[@]}"
+    claude "${args[@]}"
   fi
 }
 
 # Codex CLI with Headroom + Serena
 alias coc="vim ~/.codex/config.toml"
 
+# 사용: cdx [serena 포트] [--with-<서버>...] [--no-headroom] [codex 옵션...]
+# 서버 정의: ${CODEX_HOME:-~/.codex}/config.toml의 [mcp_servers.<서버>] (headroom만 기본 enabled)
+# headroom(프록시 + MCP)은 기본 실행, --no-headroom이면 둘 다 빼고 codex를 바로 실행
 cdx() {
-  if [[ "$1" =~ ^[0-9]+$ ]]; then
-    local port="$1"; shift
-    headroom wrap codex --code-memory none -c "mcp_servers.serena.url=\"http://127.0.0.1:${port}/mcp\"" "$@"
-  else
-    headroom wrap codex --code-memory none "$@"
-  fi
-}
+  local cfg="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  local -a overrides=() args=()
+  local a n use_headroom=1
 
-cdx-df() {
-  if [[ "$1" =~ ^[0-9]+$ ]]; then
-    local port="$1"; shift
-    CODEX_HOME=~/.codex-df headroom wrap codex --code-memory none -c "mcp_servers.serena.url=\"http://127.0.0.1:${port}/mcp\"" "$@"
+  if [[ ${1:-} == <-> ]]; then
+    overrides+=(-c "mcp_servers.serena.url=\"http://127.0.0.1:$1/mcp\"" -c "mcp_servers.serena.enabled=true")
+    shift
+  fi
+
+  for a in "$@"; do
+    case $a in
+      --with-*)
+        n=${a#--with-}
+        grep -q "^\[mcp_servers\.$n\]" "$cfg" || { print -u2 "cdx: ${cfg}에 [mcp_servers.$n] 없음"; return 1; }
+        [[ $n == headroom ]] || overrides+=(-c "mcp_servers.$n.enabled=true") ;;
+      --no-headroom)
+        use_headroom=0 ;;
+      *)
+        args+=("$a") ;;
+    esac
+  done
+
+  if (( use_headroom )); then
+    headroom wrap codex --code-memory none --no-mcp "${overrides[@]}" "${args[@]}"
   else
-    CODEX_HOME=~/.codex-df headroom wrap codex --code-memory none "$@"
+    codex -c "mcp_servers.headroom.enabled=false" "${overrides[@]}" "${args[@]}"
   fi
 }
 
