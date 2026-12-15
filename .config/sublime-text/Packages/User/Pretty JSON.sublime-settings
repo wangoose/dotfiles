@@ -1,0 +1,7 @@
+{
+	"indent": 2,
+	"keep_arrays_single_line": true,
+	"validate_on_save": true,
+	"brace_newline": false,
+	"bracket_newline": true,
+}

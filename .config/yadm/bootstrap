@@ -1,0 +1,139 @@
+#!/bin/bash
+# yadm bootstrap: Sublime Text 4 사용자 설정을 저장소 원본에 연결한다.
+#
+# 원본: ~/.config/sublime-text/Packages/User/ (Linux Sublime의 실제 위치)
+# - macOS: 대상 파일을 백업한 뒤 원본을 가리키는 심볼릭 링크로 바꾼다.
+# - Linux: 원본이 곧 대상이라 바꾸지 않고 상태만 알린다.
+# - Windows: PowerShell에서 ~/.config/yadm/bootstrap.ps1을 실행하도록 안내한다.
+#
+# 여러 번 실행해도 결과가 같다. 이미 링크된 파일은 건드리지 않고 새 백업도 만들지 않는다.
+# macOS 기본 bash 3.2에서 동작하도록 작성했다.
+set -u
+
+SRC_DIR="$HOME/.config/sublime-text/Packages/User"
+FILES=(
+  "Package Control.sublime-settings"
+  "Preferences.sublime-settings"
+  "Pretty JSON.sublime-settings"
+)
+BACKUP_ROOT="$HOME/.local/state/dotfiles-bootstrap/backup"
+
+log() { printf 'sublime: %s\n' "$*"; }
+fail() { printf 'sublime: 오류: %s\n' "$*" >&2; exit 1; }
+
+check_sources() {
+  local f
+  for f in "${FILES[@]}"; do
+    if [ -L "$SRC_DIR/$f" ] || [ ! -f "$SRC_DIR/$f" ]; then
+      fail "원본이 일반 파일로 없다: $SRC_DIR/$f (저장소 체크아웃을 확인한다)"
+    fi
+  done
+}
+
+# 대상이 이미 원본을 가리키는 링크인지 확인한다.
+is_linked() {
+  [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]
+}
+
+# 기존 백업을 덮어쓰지 않도록 겹치지 않는 백업 폴더 경로를 만든다.
+new_backup_dir() {
+  local base="$BACKUP_ROOT/sublime-$(date +%Y%m%d-%H%M%S)"
+  local dir="$base" n=2
+  while [ -e "$dir" ]; do
+    dir="$base-$n"
+    n=$((n + 1))
+  done
+  printf '%s\n' "$dir"
+}
+
+apply_linux() {
+  check_sources
+  local f changed=""
+  if command -v yadm >/dev/null 2>&1; then
+    for f in "${FILES[@]}"; do
+      yadm diff --quiet HEAD -- "$SRC_DIR/$f" 2>/dev/null || changed="$changed
+  $SRC_DIR/$f"
+    done
+  fi
+  if [ -n "$changed" ]; then
+    log "Linux는 원본 위치를 그대로 쓴다. 아래 파일은 커밋과 달라 덮어쓰지 않았다(yadm diff로 확인):$changed"
+  else
+    log "Linux는 원본 위치를 그대로 쓴다. 이미 적용됨"
+  fi
+}
+
+apply_macos() {
+  local dest_dir="$HOME/Library/Application Support/Sublime Text/Packages/User"
+  check_sources
+
+  local f pending=()
+  for f in "${FILES[@]}"; do
+    is_linked "$dest_dir/$f" "$SRC_DIR/$f" || pending+=("$f")
+  done
+  if [ "${#pending[@]}" -eq 0 ]; then
+    log "이미 적용됨: $dest_dir"
+    return 0
+  fi
+
+  mkdir -p "$dest_dir" || fail "대상 폴더를 만들지 못했다: $dest_dir"
+
+  local backup_dir="" moved=() linked=() dest
+  for f in "${pending[@]}"; do
+    dest="$dest_dir/$f"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      if [ -z "$backup_dir" ]; then
+        backup_dir=$(new_backup_dir)
+        mkdir -p "$backup_dir" || { rollback; fail "백업 폴더를 만들지 못했다: $backup_dir"; }
+      fi
+      mv -n "$dest" "$backup_dir/$f"
+      if [ -e "$dest" ] || [ -L "$dest" ] || { [ ! -e "$backup_dir/$f" ] && [ ! -L "$backup_dir/$f" ]; }; then
+        rollback
+        fail "백업하지 못했다: $dest"
+      fi
+      moved+=("$f")
+    fi
+    if ! ln -s "$SRC_DIR/$f" "$dest"; then
+      rollback
+      fail "링크를 만들지 못했다: $dest"
+    fi
+    linked+=("$f")
+  done
+
+  for f in "${pending[@]}"; do
+    log "링크함: $dest_dir/$f -> $SRC_DIR/$f"
+  done
+  if [ -n "$backup_dir" ]; then
+    log "기존 파일 백업 위치: $backup_dir"
+  fi
+  log "Sublime이 실행 중이면 변경을 자동으로 다시 읽는다. 반영되지 않으면 Sublime을 다시 시작한다"
+}
+
+# 이번 실행에서 만든 링크를 지우고 백업한 파일을 원래 자리로 돌린다.
+# apply_macos의 지역 변수(dest_dir, backup_dir, moved, linked)를 사용한다.
+rollback() {
+  local f
+  for f in ${linked[@]+"${linked[@]}"}; do
+    if is_linked "$dest_dir/$f" "$SRC_DIR/$f"; then
+      rm "$dest_dir/$f"
+    fi
+  done
+  for f in ${moved[@]+"${moved[@]}"}; do
+    if [ ! -e "$dest_dir/$f" ] && [ ! -L "$dest_dir/$f" ]; then
+      mv -n "$backup_dir/$f" "$dest_dir/$f"
+    fi
+  done
+  # 모두 되돌렸다면 비어 있는 이번 실행의 백업 폴더만 지운다(rmdir은 빈 폴더만 지운다).
+  if [ -n "$backup_dir" ]; then
+    rmdir "$backup_dir" 2>/dev/null
+  fi
+  log "이번 실행의 변경을 되돌렸다"
+}
+
+case "$(uname -s)" in
+  Darwin) apply_macos ;;
+  Linux) apply_linux ;;
+  MINGW* | MSYS* | CYGWIN*)
+    log "Windows에서는 PowerShell에서 실행한다: powershell -ExecutionPolicy Bypass -File \"\$HOME\\.config\\yadm\\bootstrap.ps1\""
+    ;;
+  *) fail "지원하지 않는 OS다: $(uname -s)" ;;
+esac

@@ -1,0 +1,9 @@
+{
+	"font_face": "D2KodingLigature Nerd Font",
+	"font_face_fallback": ["Noto Sans CJK KR", "Pretendard JP"],
+	"font_size": 16,
+	"ignored_packages":["Vintage"],
+	"index_files": true,
+	"color_scheme": "Catppuccin Mocha.sublime-color-scheme",
+	"theme": "auto",
+}
