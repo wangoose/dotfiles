@@ -412,7 +412,7 @@ cdx() {
   done
 
   if (( use_headroom )); then
-    headroom wrap codex --code-memory none --no-mcp "${overrides[@]}" "${args[@]}"
+    headroom wrap codex --code-memory none --no-mcp -- "${overrides[@]}" "${args[@]}"
   else
     codex -c "mcp_servers.headroom.enabled=false" "${overrides[@]}" "${args[@]}"
   fi
