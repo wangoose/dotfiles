@@ -344,7 +344,7 @@ alias hdr="headroom"
 cld() {
   local dir="$HOME/.agents/clients/claude-code-anthropic/mcp"
   local -a servers=() configs=() args=()
-  local a n use_headroom=1
+  local a n use_headroom=1 use_rc=1
 
   if [[ ${1:-} == <-> ]]; then
     configs+=("{\"mcpServers\":{\"serena\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$1/mcp\"}}}")
@@ -359,6 +359,8 @@ cld() {
         servers+=("$n") ;;
       --no-headroom)
         use_headroom=0 ;;
+      --no-rc|--no-remote-control)
+        use_rc=0 ;;
       *)
         args+=("$a") ;;
     esac
@@ -374,6 +376,7 @@ cld() {
     configs+=("$dir/$n.json")
   done
   (( ${#configs} )) && args+=(--mcp-config "${configs[@]}")
+  (( use_rc )) && args+=(--remote-control)
 
   if (( use_headroom )); then
     headroom wrap claude --code-memory none --no-mcp -- "${args[@]}"
