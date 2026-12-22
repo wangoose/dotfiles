@@ -1,5 +1,6 @@
 #!/bin/bash
 # yadm bootstrap: Sublime Text 4 사용자 설정을 저장소 원본에 연결한다.
+# 에이전트 지침 저장소(~/.agents)가 있으면 dotfiles 가드 hook도 연결한다(apply_agents_hooks).
 #
 # 원본: ~/.config/sublime-text/Packages/User/ (Linux Sublime의 실제 위치)
 # - macOS: 대상 파일을 백업한 뒤 원본을 가리키는 심볼릭 링크로 바꾼다.
@@ -129,9 +130,47 @@ rollback() {
   log "이번 실행의 변경을 되돌렸다"
 }
 
+# ~/.agents의 Claude Code hook 폴더에 dotfiles 가드 링크를 만들고 ~/.agents의 Git 추적에서 제외한다.
+# ~/.agents가 없거나 Git 저장소가 아니면 건너뛴다. 다른 파일이 이미 있으면 덮어쓰지 않는다.
+apply_agents_hooks() {
+  local agents_dir="$HOME/.agents"
+  local hook_dir="$agents_dir/clients/claude-code-anthropic/hooks/pre-bash"
+  local rel="clients/claude-code-anthropic/hooks/pre-bash/dotfiles-guard.sh"
+  local target="../../../../../.config/yadm/hooks/dotfiles-guard.sh"
+  local link="$agents_dir/$rel"
+  local exclude="$agents_dir/.git/info/exclude"
+  alog() { printf 'agents: %s\n' "$*"; }
+
+  if [ ! -d "$agents_dir/.git" ]; then
+    alog "~/.agents Git 저장소가 없어 건너뛴다"
+    return 0
+  fi
+  if [ ! -f "$HOME/.config/yadm/hooks/dotfiles-guard.sh" ]; then
+    alog "오류: 가드 원본이 없다: ~/.config/yadm/hooks/dotfiles-guard.sh (저장소 체크아웃을 확인한다)" >&2
+    return 1
+  fi
+
+  if is_linked "$link" "$target"; then
+    alog "이미 링크됨: $link"
+  elif [ -e "$link" ] || [ -L "$link" ]; then
+    alog "오류: 다른 파일이 이미 있어 링크하지 않았다: $link" >&2
+    return 1
+  else
+    mkdir -p "$hook_dir" && ln -s "$target" "$link" || { alog "오류: 링크를 만들지 못했다: $link" >&2; return 1; }
+    alog "링크함: $link -> $target"
+  fi
+
+  if [ -f "$exclude" ] && grep -qxF "$rel" "$exclude"; then
+    alog "이미 Git 추적에서 제외됨: $rel"
+  else
+    mkdir -p "$(dirname "$exclude")" && printf '%s\n' "$rel" >>"$exclude" || { alog "오류: exclude에 추가하지 못했다: $exclude" >&2; return 1; }
+    alog "Git 추적에서 제외함: $rel"
+  fi
+}
+
 case "$(uname -s)" in
-  Darwin) apply_macos ;;
-  Linux) apply_linux ;;
+  Darwin) apply_agents_hooks; apply_macos ;;
+  Linux) apply_agents_hooks; apply_linux ;;
   MINGW* | MSYS* | CYGWIN*)
     log "Windows에서는 PowerShell에서 실행한다: powershell -ExecutionPolicy Bypass -File \"\$HOME\\.config\\yadm\\bootstrap.ps1\""
     ;;
